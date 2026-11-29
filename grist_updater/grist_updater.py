@@ -850,7 +850,7 @@ TABLES_CONFIG = [
             INSERT INTO arrival (
                 id, arrival_date, arrival_transport, 
                 departure_date, departure_transport, last_updated,  
-                status, badge_id, nocode_int_id
+                status, badge_id, nocode_int_id, direction_id, role_code
             ) VALUES %s
             ON CONFLICT (nocode_int_id) 
             DO UPDATE SET
@@ -861,10 +861,12 @@ TABLES_CONFIG = [
                 last_updated = EXCLUDED.last_updated,
                 status = EXCLUDED.status,
                 badge_id = EXCLUDED.badge_id,
+                direction_id = EXCLUDED.direction_id,
+                role_code = EXCLUDED.role_code,
                 id = EXCLUDED.id
         """,
         'sql_query': "SELECT Arrival_yearly.*, Badge_yearly.name as badge_name, Badge_yearly.role as badge_role, Badge_yearly.diet as badge_diet, Badge_yearly.feed_type as badge_feed_type, Badge_yearly.delete_reason as badge_delete_reson, Badge_yearly.to_delete as badge_to_delete, People.to_delete as person_to_delete FROM Arrival_yearly LEFT JOIN Badge_yearly ON Arrival_yearly.badge=Badge_yearly.id LEFT JOIN People ON Badge_yearly.person=People.id",
-        'template': "(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        'template': "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         'field_mapping': {
             'fields.UUID': 'id',
             'fields.arrival_date': 'arrival_date',
@@ -875,6 +877,8 @@ TABLES_CONFIG = [
             'fields.status': 'status',
             'fields.badge': 'badge_id',
             'fields.id': 'nocode_int_id',
+            'fields.team_ref': 'direction_id',
+            'fields.role': 'role_code',
         },
         'transformations': {
             'fields.badge_delete_reson': lambda x, ctx: DELETE_RECORD(reason='Badge marked for delete') if isinstance(x, str) and ("FEEDER" in x) else None,
@@ -891,6 +895,12 @@ TABLES_CONFIG = [
             'fields.departure_date': lambda x, ctx: datetime.fromtimestamp(x).strftime('%Y-%m-%d') if not isinstance(x, dict) and x else DELETE_RECORD(reason='Invalid departure date'),
             'fields.updated_at': lambda x, ctx: datetime.now(tz=timezone(timedelta(hours=3))).strftime('%Y-%m-%d %H:%M:%S'),
             'fields.status': lambda x, ctx: ctx['status_mapping'].get(x, None).get('code', DELETE_RECORD(reason='Invalid status')) if ctx['status_mapping'].get(x, None) != None else DELETE_RECORD(reason='Invalid status'),
+            'fields.team_ref': lambda x, ctx: x if isinstance(x, int) and x != 0 else None,
+            'fields.role': lambda x, ctx: (
+                ctx['roles_mapping'].get(x, {}).get('code')
+                if isinstance(x, int) and x != 0
+                else None
+            ),
             'fields.arrival_transport': lambda x, ctx: ctx['arrivals_mapping'].get(x, ctx['arrivals_mapping'].get(1, {})).get('code', None),
             'fields.departure_transport': lambda x, ctx: ctx['arrivals_mapping'].get(x, ctx['arrivals_mapping'].get(1, {})).get('code', None)
         },

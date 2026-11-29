@@ -4,15 +4,18 @@ from datetime import date, datetime, time
 from uuid import UUID
 
 from dictionaries import TransportType
-from dictionaries.dictionaries import ParticipationStatus
+from dictionaries.dictionaries import ParticipationRole, ParticipationStatus
 from pydantic import ConfigDict
 
 from app.dto.badge import BadgeDTO
+from app.dto.direction import DirectionDTO
 from app.models.base import DomainModel
 
 
 class Arrival(DomainModel):
     badge: BadgeDTO | int | UUID
+    direction: DirectionDTO | int | UUID | None = None
+    role: ParticipationRole | None = None
     arrival_date: date
     arrival_transport: TransportType | None = None
     arrival_registered: time | None = None
@@ -31,6 +34,7 @@ class Arrival(DomainModel):
     model_config = ConfigDict(
         json_encoders={
             TransportType: lambda t: t.name,
+            ParticipationRole: lambda r: r.name,
             ParticipationStatus: lambda s: s.name,
         },
         use_enum_values=False,

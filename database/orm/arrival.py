@@ -31,6 +31,12 @@ class ArrivalORM(Base, BaseORM):
     badge_id: Mapped[int] = Column(
         Integer, ForeignKey("badge.nocode_int_id", ondelete="CASCADE"), nullable=False
     )
+    direction_id: Mapped[int | None] = Column(
+        Integer, ForeignKey("direction.nocode_int_id"), nullable=True
+    )
+    role_code: Mapped[str | None] = Column(
+        String, ForeignKey("participation_role.code"), nullable=True
+    )
     arrival_date: Mapped[date] = Column(Date, nullable=False)
     arrival_transport: Mapped[str] = Column(String, ForeignKey("transport_type.code"))
     arrival_registered: Mapped[time] = Column(String)
@@ -48,6 +54,8 @@ class ArrivalORM(Base, BaseORM):
     def __repr__(self):
         return (
             f"badge_id='{self.badge_id}', "
+            f"direction_id='{self.direction_id}', "
+            f"role_code='{self.role_code}', "
             f"arrival_date='{self.arrival_date}', "
             f"arrival_transport='{self.arrival_transport}', "
             f"arrival_registered='{self.arrival_registered}', "

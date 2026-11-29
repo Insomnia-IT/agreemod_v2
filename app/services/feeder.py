@@ -138,15 +138,25 @@ class FeederService:
         arrivals = intake.arrivals
         if arrivals:
             actor_badge_ids = [arrival.actor_badge for arrival in arrivals if arrival.actor_badge]
+            direction_ids = [arrival.data.team_ref for arrival in arrivals if arrival.data.team_ref]
             actor_badges = await self.badges.retrieve_many(idIn=actor_badge_ids) if actor_badge_ids else []
+            directions = await self.directions.retrieve_many(idIn=direction_ids) if direction_ids else []
             actor_badge_map = {str(b.id): b.nocode_int_id for b in actor_badges}
+            direction_map = {str(d.id): d.nocode_int_id for d in directions}
 
-            # Create list of tuples (arrival, present_fields, actor nocode_int_id)
+            # Create list of tuples with Grist row IDs for related records.
             enriched_arrivals = []
             for arrival in arrivals:
                 present_fields = set(arrival.data.model_fields_set)
                 actor_nocode_int_id = actor_badge_map.get(str(arrival.actor_badge)) if arrival.actor_badge else None
-                enriched_arrivals.append((arrival, present_fields, actor_nocode_int_id))
+                direction_nocode_int_id = (
+                    direction_map.get(str(arrival.data.team_ref))
+                    if arrival.data.team_ref
+                    else None
+                )
+                enriched_arrivals.append(
+                    (arrival, present_fields, actor_nocode_int_id, direction_nocode_int_id)
+                )
             await grist_arrivals_writer(enriched_arrivals)
 
         #await self.session.commit()
@@ -154,7 +164,11 @@ class FeederService:
     async def sync(self, from_date: datetime):
         get_badges = await self.badges.retrieve_many(include_parent=True, from_date=from_date, include_directions=True, person_uuid=True) #include_infant=True
         badges = [BadgeResponse.model_validate(x.model_dump()) for x in get_badges]
-        get_arrivals = await self.arrivals.retrieve_all(from_date=from_date, badge_uuid=True)
+        get_arrivals = await self.arrivals.retrieve_all(
+            from_date=from_date,
+            badge_uuid=True,
+            direction_uuid=True,
+        )
         arrivals = [ArrivalResponse.model_validate(x.model_dump()) for x in get_arrivals]
         get_engagements = await self.participations.retrieve_all(from_date=from_date, uuid_ids=True)
         engagements = [EngagementResponse.model_validate(x.model_dump()) for x in get_engagements]

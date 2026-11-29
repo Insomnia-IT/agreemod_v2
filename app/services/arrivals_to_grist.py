@@ -13,7 +13,7 @@ from app.schemas.feeder.arrival import ArrivalWithMetadata
 
 logger = logging.getLogger(__name__)
 
-ArrivalUpdate = Tuple[ArrivalWithMetadata, set, Optional[int]]
+ArrivalUpdate = Tuple[ArrivalWithMetadata, set, Optional[int], Optional[int]]
 
 
 class GristArrivalWriter:
@@ -51,9 +51,28 @@ class GristArrivalWriter:
             logger.error(f"Error finding badge in Grist: {e}")
             raise
 
+    async def find_role_id_by_code(self, role_code: str) -> Optional[int]:
+        """Find the Grist Roles row referenced by a participation role code."""
+        filter_obj = {"Code": [role_code]}
+        filter_param = urllib.parse.quote(json.dumps(filter_obj))
+        url = (
+            f"{self.server}/api/docs/{self.doc_id}/tables/Roles/records"
+            f"?filter={filter_param}"
+        )
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=self.headers) as resp:
+                if resp.status != 200:
+                    error_text = await resp.text()
+                    raise Exception(
+                        f"Error fetching role {role_code}: {resp.status} - {error_text}"
+                    )
+                records = await resp.json()
+                role_record = records.get("records", [None])[0] if records.get("records") else None
+                return role_record["id"] if role_record else None
+
     async def update_arrival(self, arrival_tuple: ArrivalUpdate):
         """Update or create a arrival in Grist"""
-        arrival, present_fields, actor_nocode_int_id = arrival_tuple
+        arrival, present_fields, actor_nocode_int_id, direction_nocode_int_id = arrival_tuple
         logger.info(f"Working on arrival:{arrival}")
         if arrival.data.id is None:
             return False
@@ -65,6 +84,20 @@ class GristArrivalWriter:
                 if not corresponding_badge_id:
                     logger.error(f"Could not find corresponding badge in Grist for arrival {arrival.data.id}")
                     raise Exception(f"Badge not found in Grist for arrival {arrival.data.id}")
+
+            if arrival.data.team_ref and direction_nocode_int_id is None:
+                raise Exception(
+                    f"Direction not found for arrival {arrival.data.id}: {arrival.data.team_ref}"
+                )
+
+            corresponding_role_id = None
+            if arrival.data.role:
+                corresponding_role_id = await self.find_role_id_by_code(arrival.data.role.name)
+                if corresponding_role_id is None:
+                    raise Exception(
+                        f"Role not found in Grist for arrival {arrival.data.id}: "
+                        f"{arrival.data.role.name}"
+                    )
 
             # Prepare the arrival data for Grist
             fields = {}
@@ -82,6 +115,10 @@ class GristArrivalWriter:
                 fields["departure_transport"] = arrival.data.departure_transport.value if arrival.data.departure_transport else None
             if 'badge_id' in present_fields:
                 fields["badge"] = corresponding_badge_id
+            if 'team_ref' in present_fields:
+                fields["team_ref"] = direction_nocode_int_id
+            if 'role' in present_fields:
+                fields["role"] = corresponding_role_id
             if 'deleted' in present_fields and arrival.data.deleted:
                 fields["to_delete"] = self._date_to_timestamp(datetime.now())
                 fields["delete_reason"] = f"FEEDER: deleted"
@@ -126,6 +163,11 @@ class GristArrivalWriter:
                             repo = ArrivalRepo(db_session)
                             db_arrival = await repo.retrieve(id=arrival.data.id, include_badge=True)
                             if db_arrival:
+                                restored_role_id = fields.get("role")
+                                if "role" not in fields and db_arrival.role:
+                                    restored_role_id = await self.find_role_id_by_code(
+                                        db_arrival.role.name
+                                    )
                                 # Map all fields from db_arrival to fields for Grist
                                 restored_fields = {
                                     "status": db_arrival.status.value if db_arrival.status else None,
@@ -134,6 +176,8 @@ class GristArrivalWriter:
                                     "departure_date": self._date_to_timestamp(db_arrival.departure_date) if db_arrival.departure_date else None,
                                     "departure_transport": db_arrival.departure_transport.value if db_arrival.departure_transport else None,
                                     "badge": await self.find_badge_id_by_uuid(db_arrival.badge.id) if hasattr(db_arrival.badge, 'id') else None,
+                                    "team_ref": db_arrival.direction,
+                                    "role": restored_role_id,
                                 }
                                 # Then, overlay with the fields from the original request
                                 restored_fields.update(fields)
