@@ -59,7 +59,7 @@ class ArrivalResponse(BaseModel):
     id: UUID
     deleted: bool = False
     badge: UUID | None = None
-    team_ref: UUID | None = Field(None, validation_alias="direction")
+    team: UUID | None = Field(None, validation_alias="direction")
     role: ParticipationRole | None = None
     status: ParticipationStatus
     arrival_date: date | None = None
