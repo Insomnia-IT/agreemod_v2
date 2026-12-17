@@ -83,7 +83,7 @@ class Config(BaseSettings):
     postgres: PostgresConfig
     rabbitmq: RabbitMQ
     grist: GristConfig
-    google: GoogleConfig
+    google: GoogleConfig | None = None
 
     ROUTER_GET_QUERY_CACHE_TIMEOUT: int = 15
 

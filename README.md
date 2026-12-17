@@ -31,7 +31,7 @@ GRIST__SERVER=https://grist.example.com
 GRIST__DOC_ID=your_doc_id
 GRIST__API_KEY=your_api_key
 
-# Google
+# Google (опционально, только для /photo-sync)
 GOOGLE__API_KEY=your_api_key
 
 # API авторизация
