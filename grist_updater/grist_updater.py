@@ -53,6 +53,7 @@ class GristSync:
         self.roles_mapping: Dict[str, str] = {}
         self.arrival_mapping: Dict[int, str] = {}  # {grist_arrival_type_id: arrival_type_code}
         self.last_sync = {}
+        self._loaded_sync_state = {}
         self.rabbitmq_publisher = None
 
     async def _load_sync_state(self) -> Dict[str, float]:
@@ -74,10 +75,22 @@ class GristSync:
             async with async_session() as session:
                 repo = SyncStateRepo(session)
                 for table_name, sync_time in self.last_sync.items():
-                    await repo.upsert(
+                    expected_sync_time = self._loaded_sync_state.get(table_name)
+                    saved = await repo.update_if_unchanged(
                         table_name,
-                        datetime.fromtimestamp(sync_time)
+                        datetime.fromtimestamp(sync_time),
+                        (
+                            datetime.fromtimestamp(expected_sync_time)
+                            if expected_sync_time is not None
+                            else None
+                        ),
                     )
+                    if not saved:
+                        logger.warning(
+                            "Sync state for %s changed while the cycle was running; "
+                            "keeping the database value",
+                            table_name,
+                        )
 
         except Exception as e:
             logger.error(f"Ошибка сохранения состояния: {e}")
@@ -85,6 +98,7 @@ class GristSync:
 
     async def init_sync_state(self):
         self.last_sync = await self._load_sync_state()
+        self._loaded_sync_state = self.last_sync.copy()
 
     @staticmethod
     def get_pg_connection():
@@ -160,17 +174,17 @@ class GristSync:
             conn.close()
             
     async def update_utility_data(self):
-        # 2. Получение статусов из таблицы Participations
-        participations = await self.fetch_grist_table('Participation_statuses')
+        # 2. Получение статусов из таблицы Engagement
+        participations = await self.fetch_grist_table('Engagement_status')
         self.status_mapping = {
              p['id']: {
                  "code": p['fields'].get('code'),
-                 "name": p['fields'].get('A'),
+                 "name": p['fields'].get('status'),
                  "to_list": p['fields'].get('to_list', True),
-                 "comment": p['fields'].get('B')
+                 "comment": p['fields'].get('description')
              }
             for p in participations
-            if p['fields'].get('code') and p['fields'].get('A')
+            if p['fields'].get('code') and p['fields'].get('status')
         }
 
         roles = await self.fetch_grist_table('Roles')
@@ -473,19 +487,19 @@ class GristSync:
         self.last_sync[config['grist_table']] = datetime.now().timestamp()
 
     async def sync_directions_2026(self):
-        """Check changes in Directions2026 and publish events"""
+        """Check changes in Direction and publish events"""
         url = f"{app_config.grist.server}/api/docs/{app_config.grist.doc_id}/sql"
         headers = {"Authorization": f"Bearer {app_config.grist.api_key}"}
 
-        last_sync = self.last_sync.get("Directions2026")
+        last_sync = self.last_sync.get("Direction")
 
         where_clause = (
-            f"WHERE Directions2026.last_updated_at26 > {last_sync}"
+            f"WHERE Direction.updated_at > {last_sync}"
             if last_sync
             else ""
         )
 
-        query = f"SELECT * FROM Directions2026 {where_clause}"
+        query = f"SELECT * FROM Direction  {where_clause}"
 
         async with aiohttp.ClientSession() as session:
             async with session.get(
@@ -512,8 +526,8 @@ class GristSync:
 
             await self.publish_create_participations_message(record_id)
 
-        self.last_sync["Directions2026"] = max(
-            record["fields"].get("last_updated_at26", 0)
+        self.last_sync["Direction"] = max(
+            record["fields"].get("updated_at", 0)
             for record in records
         )
 
@@ -617,7 +631,7 @@ TABLES_CONFIG = [
         'dependencies': []
     },
     {
-        'grist_table': 'Participations',
+        'grist_table': 'Engagement',
         'insert_query': """
             INSERT INTO participation (
                 id, year, role_code, status_code, person_id, direction_id, last_updated, nocode_int_id
@@ -632,7 +646,7 @@ TABLES_CONFIG = [
                 last_updated = EXCLUDED.last_updated,
                 nocode_int_id = EXCLUDED.nocode_int_id
         """,
-        'sql_query': "SELECT Participations.*, People.name as people_table_name, Teams.team_name as team_table_name, Teams.type_of_team as team_type FROM Participations LEFT JOIN People ON Participations.person = People.id LEFT JOIN Teams ON Participations.team = Teams.id",
+        'sql_query': "SELECT Engagement.*, People.name as people_table_name, Teams.team_name as team_table_name, Teams.type_of_team as team_type FROM Engagement LEFT JOIN People ON Engagement.person = People.id LEFT JOIN Teams ON Engagement.team = Teams.id",
         'template': "(%s, %s, %s, %s, %s, %s, %s, %s)",
         'field_mapping': {
             'fields.UUID': 'id',
@@ -717,7 +731,7 @@ TABLES_CONFIG = [
         'dependencies': []
     },
     {
-        'grist_table': 'Badges_2026',#'Badges_2026',
+        'grist_table': 'Badge_yearly',
         'insert_query': """
             INSERT INTO badge (
                 id, name, last_name, first_name, gender, 
@@ -778,7 +792,7 @@ TABLES_CONFIG = [
                 }
             }
         ],
-        'sql_query': "SELECT Badges_2026.*, People.to_delete as person_to_delete FROM Badges_2026 LEFT JOIN People ON Badges_2026.person = People.id", #Badges_2026
+        'sql_query': "SELECT Badge_yearly.*, People.to_delete as person_to_delete FROM Badge_yearly LEFT JOIN People ON Badge_yearly.person = People.id", 
         'template': "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         'field_mapping': {
             'fields.UUID': 'id',
@@ -831,12 +845,12 @@ TABLES_CONFIG = [
         'dependencies': ['Teams']
     },
     {
-        'grist_table': 'Arrivals_2026', #'Arrivals_2026',
+        'grist_table': 'Arrival_yearly', 
         'insert_query': """
             INSERT INTO arrival (
                 id, arrival_date, arrival_transport, 
                 departure_date, departure_transport, last_updated,  
-                status, badge_id, nocode_int_id
+                status, badge_id, nocode_int_id, direction_id, role_code
             ) VALUES %s
             ON CONFLICT (nocode_int_id) 
             DO UPDATE SET
@@ -847,10 +861,12 @@ TABLES_CONFIG = [
                 last_updated = EXCLUDED.last_updated,
                 status = EXCLUDED.status,
                 badge_id = EXCLUDED.badge_id,
+                direction_id = EXCLUDED.direction_id,
+                role_code = EXCLUDED.role_code,
                 id = EXCLUDED.id
         """,
-        'sql_query': "SELECT Arrivals_2026.*, Badges_2026.name as badge_name, Badges_2026.role as badge_role, Badges_2026.diet as badge_diet, Badges_2026.feed_type as badge_feed_type, Badges_2026.delete_reason as badge_delete_reson, Badges_2026.to_delete as badge_to_delete, People.to_delete as person_to_delete FROM Arrivals_2026 LEFT JOIN Badges_2026 ON Arrivals_2026.badge=Badges_2026.id LEFT JOIN People ON Badges_2026.person=People.id", #Arrivals_2026
-        'template': "(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        'sql_query': "SELECT Arrival_yearly.*, Badge_yearly.name as badge_name, Badge_yearly.role as badge_role, Badge_yearly.diet as badge_diet, Badge_yearly.feed_type as badge_feed_type, Badge_yearly.delete_reason as badge_delete_reson, Badge_yearly.to_delete as badge_to_delete, People.to_delete as person_to_delete FROM Arrival_yearly LEFT JOIN Badge_yearly ON Arrival_yearly.badge=Badge_yearly.id LEFT JOIN People ON Badge_yearly.person=People.id",
+        'template': "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         'field_mapping': {
             'fields.UUID': 'id',
             'fields.arrival_date': 'arrival_date',
@@ -861,6 +877,8 @@ TABLES_CONFIG = [
             'fields.status': 'status',
             'fields.badge': 'badge_id',
             'fields.id': 'nocode_int_id',
+            'fields.team_ref': 'direction_id',
+            'fields.role': 'role_code',
         },
         'transformations': {
             'fields.badge_delete_reson': lambda x, ctx: DELETE_RECORD(reason='Badge marked for delete') if isinstance(x, str) and ("FEEDER" in x) else None,
@@ -877,10 +895,16 @@ TABLES_CONFIG = [
             'fields.departure_date': lambda x, ctx: datetime.fromtimestamp(x).strftime('%Y-%m-%d') if not isinstance(x, dict) and x else DELETE_RECORD(reason='Invalid departure date'),
             'fields.updated_at': lambda x, ctx: datetime.now(tz=timezone(timedelta(hours=3))).strftime('%Y-%m-%d %H:%M:%S'),
             'fields.status': lambda x, ctx: ctx['status_mapping'].get(x, None).get('code', DELETE_RECORD(reason='Invalid status')) if ctx['status_mapping'].get(x, None) != None else DELETE_RECORD(reason='Invalid status'),
+            'fields.team_ref': lambda x, ctx: x if isinstance(x, int) and x != 0 else None,
+            'fields.role': lambda x, ctx: (
+                ctx['roles_mapping'].get(x, {}).get('code')
+                if isinstance(x, int) and x != 0
+                else None
+            ),
             'fields.arrival_transport': lambda x, ctx: ctx['arrivals_mapping'].get(x, ctx['arrivals_mapping'].get(1, {})).get('code', None),
             'fields.departure_transport': lambda x, ctx: ctx['arrivals_mapping'].get(x, ctx['arrivals_mapping'].get(1, {})).get('code', None)
         },
-        'dependencies': ['Badges_2026']
+        'dependencies': ['Badge_yearly']
     }
 ]
 

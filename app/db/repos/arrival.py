@@ -33,14 +33,21 @@ class ArrivalRepo(BaseSqlaRepo[ArrivalAppORM]):
             raise RepresentativeError(title=f"arrival with {data.id=} already exists")
         return new_arrival
 
-    async def retrieve(self, id, include_badge: bool = False) -> Arrival | None:
+    async def retrieve(
+        self,
+        id,
+        include_badge: bool = False,
+        direction_uuid: bool = False,
+    ) -> Arrival | None:
         query = select(ArrivalAppORM).filter_by(id=id)
         if include_badge:
             query = query.options(selectinload(ArrivalAppORM.badge))
+        if direction_uuid:
+            query = query.options(selectinload(ArrivalAppORM.direction))
         result = await self.session.scalar(query)
         if result is None:
             return None
-        return result.to_model(include_badge=include_badge)
+        return result.to_model(include_badge=include_badge, direction_uuid=direction_uuid)
 
     async def retrieve_by_badge(self, badge_id, include_badge: bool = False):
         query = select(ArrivalAppORM).filter_by(badge_id=badge_id)
@@ -103,6 +110,7 @@ class ArrivalRepo(BaseSqlaRepo[ArrivalAppORM]):
         idIn: List[UUID] = None,
         filters: dict = None,
         include_badge: bool = False,
+        direction_uuid: bool = False,
     ):
         query = select(ArrivalAppORM)
         if idIn:
@@ -111,13 +119,38 @@ class ArrivalRepo(BaseSqlaRepo[ArrivalAppORM]):
             query = query.filter_by(**filters)
         if include_badge:
             query = query.options(selectinload(ArrivalAppORM.badge))
+        if direction_uuid:
+            query = query.options(selectinload(ArrivalAppORM.direction))
         return query
 
-    async def retrieve_many(self, idIn: List[UUID] = None, filters: dict = None, include_badge: bool = False) -> list[Arrival]:
-        result = await self.session.scalars(self.query(idIn=idIn, filters=filters, include_badge=include_badge))
-        return [x.to_model(include_badge=include_badge) for x in result]
+    async def retrieve_many(
+        self,
+        idIn: List[UUID] = None,
+        filters: dict = None,
+        include_badge: bool = False,
+        direction_uuid: bool = False,
+    ) -> list[Arrival]:
+        result = await self.session.scalars(
+            self.query(
+                idIn=idIn,
+                filters=filters,
+                include_badge=include_badge,
+                direction_uuid=direction_uuid,
+            )
+        )
+        return [
+            x.to_model(include_badge=include_badge, direction_uuid=direction_uuid)
+            for x in result
+        ]
 
-    async def retrieve_all(self, page: int = None, page_size: int = None, from_date: datetime = None, badge_uuid: bool = None) -> list[Arrival]:
+    async def retrieve_all(
+        self,
+        page: int = None,
+        page_size: int = None,
+        from_date: datetime = None,
+        badge_uuid: bool = None,
+        direction_uuid: bool = False,
+    ) -> list[Arrival]:
         query = select(ArrivalAppORM)
         if page and page_size:
             offset = (page - 1) * page_size
@@ -126,7 +159,12 @@ class ArrivalRepo(BaseSqlaRepo[ArrivalAppORM]):
             query = query.where(ArrivalAppORM.last_updated > from_date)
         if badge_uuid:
             query = query.options(selectinload(ArrivalAppORM.badge))
+        if direction_uuid:
+            query = query.options(selectinload(ArrivalAppORM.direction))
         results = await self.session.scalars(query)
         if not results:
             return []
-        return [result.to_model(include_badge=True) for result in results]
+        return [
+            result.to_model(include_badge=bool(badge_uuid), direction_uuid=direction_uuid)
+            for result in results
+        ]

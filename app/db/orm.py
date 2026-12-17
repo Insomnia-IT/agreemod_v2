@@ -181,12 +181,19 @@ class BadgeAppORM(BadgeORM):
 
 class ArrivalAppORM(ArrivalORM):
     badge: Mapped[BadgeAppORM] = relationship("BadgeAppORM", lazy="selectin")
+    direction: Mapped[DirectionAppORM] = relationship("DirectionAppORM", lazy="selectin")
 
     @classmethod
     def to_orm(cls, model: Arrival) -> Self:
         return cls(
             id=model.id,
             badge_id=model.badge.nocode_int_id if isinstance(model.badge, Badge) else model.badge,
+            direction_id=(
+                model.direction.nocode_int_id
+                if isinstance(model.direction, DirectionDTO)
+                else model.direction if isinstance(model.direction, int) else None
+            ),
+            role_code=model.role.name if model.role else None,
             arrival_date=model.arrival_date,
             arrival_transport=model.arrival_transport.name,  # if isinstance(model.arrival_transport, TransportType) else model.arrival_transport,
             arrival_registered=model.arrival_registered.isoformat() if model.arrival_registered else None,
@@ -200,11 +207,17 @@ class ArrivalAppORM(ArrivalORM):
             coda_index=model.coda_index,
         )
 
-    def to_model(self, include_badge: bool = False) -> Arrival:
+    def to_model(self, include_badge: bool = False, direction_uuid: bool = False) -> Arrival:
         #TODO: Add delete field here? From comment at least?
         return Arrival(
             id=self.id,
             badge = (self.badge.id if include_badge else self.badge_id),
+            direction=(
+                self.direction.id
+                if direction_uuid and self.direction
+                else self.direction_id
+            ),
+            role=ParticipationRole[self.role_code].value if self.role_code else None,
             arrival_date=self.arrival_date,
             arrival_transport=TransportType[self.arrival_transport].value if self.arrival_transport else None,
             arrival_registered=self.arrival_registered,

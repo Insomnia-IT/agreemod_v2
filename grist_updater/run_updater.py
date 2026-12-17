@@ -11,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 async def sync_loop():
     sync = GristSync()
-    await sync.init_sync_state()
     try:
         while True:
             print("\n--- Начало цикла синхронизации ---")
@@ -62,7 +61,7 @@ async def sync_table_with_retry(sync, config, max_retries=5):
             await asyncio.sleep(delay)
 
 async def sync_directions_with_retry(sync, max_retries=5):
-    """Attempt to sync Directions2026 with retries and exponential backoff"""
+    """Attempt to sync Directions with retries and exponential backoff"""
     retry_count = 0
     while retry_count < max_retries:
         try:
@@ -71,14 +70,17 @@ async def sync_directions_with_retry(sync, max_retries=5):
         except Exception as e:
             retry_count += 1
             if retry_count == max_retries:
-                logger.error(f"Failed to sync Directions2026 after {max_retries} attempts", exc_info=True)
+                logger.error(f"Failed to sync Directions after {max_retries} attempts", exc_info=True)
                 raise
 
             delay = min(300, (2 * retry_count) + random.uniform(0, 1))
-            logger.warning(f"Error syncing Directions2026, attempt {retry_count}/{max_retries}. Retrying in {delay:.2f} seconds...")
+            logger.warning(f"Error syncing Directions, attempt {retry_count}/{max_retries}. Retrying in {delay:.2f} seconds...")
             await asyncio.sleep(delay)
 
 async def main_cycle(sync):
+    # The API can reset sync_state while this long-lived worker is running.
+    # Reload it at each cycle boundary instead of keeping the startup snapshot.
+    await sync.init_sync_state()
     print("Обновление ролей и статусов...")
     await sync.update_utility_data()
     
@@ -87,7 +89,7 @@ async def main_cycle(sync):
         print(f"Синхронизация таблицы: {config['grist_table']}")
         await sync_table_with_retry(sync, config)
 
-    print("Синхронизация Directions2026")
+    print("Синхронизация Directions")
     await sync_directions_with_retry(sync)
 
 if __name__ == "__main__":
