@@ -2,16 +2,18 @@ import logging
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.config import config
 from app.db.repos.participation import ParticipationRepo
 from app.db.repos.person import PersonRepo
 from app.dependencies.db import get_sqla_repo
 from app.documenters import Q
 from app.models.participation import Participation
 from app.models.person import Person
-from app.schemas.person import ParticipationShort, PersonFiltersDTO, PersonResponseSchema, TelebotResponseSchema
-from app.utils.verify_credentials import verify_credentials
+from app.schemas.person import ParticipationShort, PersonFiltersDTO, PersonResponseSchema, TelebotResponseSchema, WhoisResponseSchema
+from app.utils.verify_credentials import verify_bot_credentials, verify_credentials
+from app.utils.whois import WHOIS_MAX_MATCHES, build_whois_response, is_searchable_term
 
 
 router = APIRouter()
@@ -116,6 +118,59 @@ async def get_telebot_person(
         ],
     )
     return person_for_telebot
+
+
+@router.get(
+    "/whois",
+    summary="Единый поиск человека для телеграм-бота (без телефона, почты и фамилии)",
+    response_model=list[WhoisResponseSchema],
+)
+async def whois(
+    username: Annotated[str, Depends(verify_bot_credentials)],
+    query: str = Q("Строка поиска", ..., description="Поиск сразу по всем полям: ник, позывной, прозвища, имя, фамилия, телефон, почта"),
+    only_active: bool = Q(
+        "Только действующее участие",
+        False,
+        description="TODO: критерий «действующего участия» не финализирован (см. ниже). Пока временная заглушка.",
+    ),
+    repo: PersonRepo = Depends(get_sqla_repo(PersonRepo)),
+    repo_part: ParticipationRepo = Depends(get_sqla_repo(ParticipationRepo)),
+):
+    """
+    Единый поиск человека для телеграм-бота.
+
+    В ответе: позывной, имя, службы и роли по годам, ссылка на запись в Grist.
+    Телефон, почта и фамилия намеренно НЕ отдаются.
+
+    Размер выдачи ограничен сервером (WHOIS_MAX_MATCHES) и не меняется параметром.
+    Если совпадений больше лимита — ничего не отдаём и просим уточнить запрос
+    (HTTP 400, detail="too_many_matches"), чтобы не было «пакетной» выдачи.
+    «Не найдено» — это 200 и пустой список.
+    """
+    term = query.strip()
+    if not term:
+        return []
+    # Берём на одного больше лимита, чтобы отличить «ровно лимит» от «больше лимита».
+    fetch = WHOIS_MAX_MATCHES + 1
+    # Сначала точное совпадение (работает и для коротких позывных). Если точное есть —
+    # отдаём его, к нестрогому поиску не переходим.
+    persons = await repo.search_exact(term, limit=fetch)
+    # Нестрогий поиск только если точного нет и запрос достаточно длинный.
+    if not persons and is_searchable_term(term):
+        persons = await repo.search_fuzzy(term, limit=fetch)
+    if len(persons) > WHOIS_MAX_MATCHES:
+        raise HTTPException(status_code=400, detail="too_many_matches")
+    results: list[WhoisResponseSchema] = []
+    for person in persons:
+        participations = await repo_part.retrieve_personal(person.nocode_int_id, include_direction=True)
+        # TODO(active-participation): финализировать критерий «действующего участия».
+        #   Пока only_active=True — временная заглушка: фильтруем по текущему году события
+        #   из настроек (config.CURRENT_EVENT_YEAR). Окончательный критерий (статус участия,
+        #   роль, бан и т.п.) решается отдельно; НЕ финализировать здесь.
+        if only_active:
+            participations = [p for p in participations if p.year == config.CURRENT_EVENT_YEAR]
+        results.append(build_whois_response(person, participations))
+    return results
 
 
 @router.get(

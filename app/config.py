@@ -21,6 +21,9 @@ class GristConfig(BaseSettings):
     server: str
     doc_id: str
     api_key: str
+    # Шаблон ссылки на запись в Grist. Плейсхолдеры: {server}, {doc_id}, {row_id}.
+    # row_id — это nocode_int_id записи (id строки в Grist).
+    record_url_template: str = "{server}/o/docs/{doc_id}#a1.s1.r{row_id}"
 
 class GoogleConfig(BaseSettings):
     api_key: str
@@ -98,6 +101,13 @@ class Config(BaseSettings):
 
     API_AUTH_USER: str
     API_AUTH_PASSWORD: str
+
+    # Отдельный логин для телеграм-бота (эндпоинт /whois). Если не задан — доступ только по основному API-логину.
+    BOT_AUTH_USER: str = ""
+    BOT_AUTH_PASSWORD: str = ""
+
+    # Текущий год события. Берётся из настроек, чтобы не вписывать год числом в коде.
+    CURRENT_EVENT_YEAR: int = 2026
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, env_nested_delimiter="__", extra="ignore")
 

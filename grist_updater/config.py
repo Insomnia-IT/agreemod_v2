@@ -23,6 +23,8 @@ class GristConfig(BaseSettings):
     doc_id: str
     api_key: str
 
+    model_config = SettingsConfigDict(extra="ignore")
+
 
 class NotionConfig(BaseModel):
     token: str = Field(alias="token")

@@ -1,9 +1,12 @@
 import logging
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.config import config
 from app.services.photo_sync import PhotoSyncService
+from app.utils.verify_credentials import verify_credentials
 
 
 router = APIRouter()
@@ -24,7 +27,10 @@ async def get_photo_sync_service() -> PhotoSyncService:
     summary="Синхронизация фотографий для всех серий",
     description="Синхронизация фотографий из Google Drive для всех записей Import_series",
 )
-async def sync_all(service: PhotoSyncService = Depends(get_photo_sync_service)):
+async def sync_all(
+    username: Annotated[str, Depends(verify_credentials)],
+    service: PhotoSyncService = Depends(get_photo_sync_service),
+):
     return await service.sync_all()
 
 
@@ -33,5 +39,9 @@ async def sync_all(service: PhotoSyncService = Depends(get_photo_sync_service)):
     summary="Синхронизация фотографий для одной серии",
     description="Синхронизация фотографий из Google Drive по record_id из Import_series",
 )
-async def sync(record_id: int, service: PhotoSyncService = Depends(get_photo_sync_service)):
+async def sync(
+    record_id: int,
+    username: Annotated[str, Depends(verify_credentials)],
+    service: PhotoSyncService = Depends(get_photo_sync_service),
+):
     return await service.sync(record_id)

@@ -62,3 +62,27 @@ class TelebotResponseSchema(BaseModel):
     volunteer: list[str]
     organize: list[str]
     participations: list[ParticipationShort] = []
+
+
+class WhoisParticipation(BaseModel):
+    """Одна строка участия: год, служба (направление), роль, статус."""
+
+    year: int
+    direction: str | None = None  # название службы, не UUID
+    role: str | None = None
+    status: str | None = None  # статус участия (бот сам решает, что считать действующим)
+
+
+class WhoisResponseSchema(BaseModel):
+    """
+    Ответ эндпоинта /whois для телеграм-бота.
+
+    Намеренно НЕ содержит телефон, почту и фамилию — только позывной, имя,
+    службы/роли/статусы по годам и ссылку на запись в Grist.
+    """
+
+    nickname: str | None = None  # позывной
+    name: str | None = None  # общее поле name
+    first_name: str | None = None  # имя
+    grist_url: str | None = None
+    participations: list[WhoisParticipation] = []

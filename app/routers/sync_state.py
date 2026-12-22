@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.dependencies.service import get_sync_state_service
 from app.services.sync_state import SyncStateService
+from app.utils.verify_credentials import verify_credentials
 
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,7 @@ router = APIRouter()
     summary="Получить SyncState для всех таблиц",
 )
 async def get_all(
+    username: Annotated[str, Depends(verify_credentials)],
     service: SyncStateService = Depends(get_sync_state_service),
 ):
     return await service.get_all()
@@ -27,6 +29,7 @@ async def get_all(
     summary="Получить SyncState для конкретной таблицы",
 )
 async def get_by_table(
+    username: Annotated[str, Depends(verify_credentials)],
     table_name: str,
     service: SyncStateService = Depends(get_sync_state_service),
 ):
@@ -41,6 +44,7 @@ async def get_by_table(
     summary="Сбросить SyncState для всех таблиц",
 )
 async def reset_all(
+    username: Annotated[str, Depends(verify_credentials)],
     service: SyncStateService = Depends(get_sync_state_service),
 ):
     return await service.reset_all()
@@ -51,6 +55,7 @@ async def reset_all(
     summary="Сбросить SyncState для конкретной таблицы",
 )
 async def reset_table(
+    username: Annotated[str, Depends(verify_credentials)],
     table_name: str,
     service: SyncStateService = Depends(get_sync_state_service),
 ):
