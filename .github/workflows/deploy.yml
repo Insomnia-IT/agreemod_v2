@@ -67,6 +67,8 @@ jobs:
             sed -i "s|\$API_PROXY|${{ secrets.ENV_API_PROXY_DEV }}|g" .env
             sed -i "s|\$API_AUTH_USER|${{ secrets.ENV_API_AUTH_USER_DEV }}|g" .env
             sed -i "s|\$API_AUTH_PASSWORD|${{ secrets.ENV_API_AUTH_PASSWORD_DEV }}|g" .env
+            sed -i "s|\$BOT_AUTH_USER|${{ secrets.ENV_BOT_AUTH_USER_DEV }}|g" .env
+            sed -i "s|\$BOT_AUTH_PASSWORD|${{ secrets.ENV_BOT_AUTH_PASSWORD_DEV }}|g" .env
             sed -i "s|\$POSTGRES__PASSWORD|${{ secrets.ENV_POSTGRES__PASSWORD_DEV }}|g" .env
             sed -i "s|\$POSTGRES__PROXY|${{ secrets.ENV_POSTGRES__PROXY_DEV }}|g" .env
             sed -i "s|\$TELEBOT_TOKEN|${{ secrets.ENV_TELEBOT_TOKEN_DEV }}|g" .env
@@ -84,6 +86,8 @@ jobs:
             sed -i "s|\$API_PROXY|${{ secrets.ENV_API_PROXY_MAIN }}|g" .env
             sed -i "s|\$API_AUTH_USER|${{ secrets.ENV_API_AUTH_USER_MAIN }}|g" .env
             sed -i "s|\$API_AUTH_PASSWORD|${{ secrets.ENV_API_AUTH_PASSWORD_MAIN }}|g" .env
+            sed -i "s|\$BOT_AUTH_USER|${{ secrets.ENV_BOT_AUTH_USER_MAIN }}|g" .env
+            sed -i "s|\$BOT_AUTH_PASSWORD|${{ secrets.ENV_BOT_AUTH_PASSWORD_MAIN }}|g" .env
             sed -i "s|\$POSTGRES__PASSWORD|${{ secrets.ENV_POSTGRES__PASSWORD_MAIN }}|g" .env
             sed -i "s|\$POSTGRES__PROXY|${{ secrets.ENV_POSTGRES__PROXY_MAIN }}|g" .env
             sed -i "s|\$TELEBOT_TOKEN|${{ secrets.ENV_TELEBOT_TOKEN_MAIN }}|g" .env

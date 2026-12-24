@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import List
 from uuid import UUID
 
-from sqlalchemy import delete, func
+from sqlalchemy import delete, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.future import select
 
@@ -14,6 +14,45 @@ from app.schemas.person import PersonFiltersDTO
 
 
 class PersonRepo(BaseSqlaRepo[PersonAppORM]):
+
+    @staticmethod
+    def _escape_like(term: str) -> str:
+        """Экранируем спецсимволы LIKE, чтобы '%' и '_' из запроса не работали как шаблон."""
+        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    @staticmethod
+    def _exact_filter(term: str):
+        """
+        ТОЧНОЕ совпадение (без учёта регистра) по позывному, нику, прозвищу,
+        телефону и почте. Имя/фамилию сюда НЕ включаем — иначе запрос «Иван»
+        считался бы точным совпадением для всех Иванов.
+        """
+        lowered = term.lower()
+        return or_(
+            func.lower(PersonAppORM.nickname) == lowered,
+            func.lower(PersonAppORM.telegram) == lowered,
+            func.lower(PersonAppORM.telegram) == "@" + lowered,
+            func.lower(PersonAppORM.phone) == lowered,
+            func.lower(PersonAppORM.email) == lowered,
+            PersonAppORM.other_names.any(term),  # точное вхождение в массив прозвищ
+        )
+
+    @classmethod
+    def _fuzzy_filter(cls, term: str):
+        """
+        Нестрогий поиск подстрокой (без учёта регистра) по именам/позывному/нику/
+        прозвищам. Телефон и почту сюда НЕ включаем — по ним только точное совпадение
+        (см. _exact_filter), чтобы нельзя было подбором деанонимизировать людей.
+        """
+        like = f"%{cls._escape_like(term)}%"
+        return or_(
+            PersonAppORM.telegram.ilike(like, escape="\\"),
+            PersonAppORM.nickname.ilike(like, escape="\\"),
+            PersonAppORM.name.ilike(like, escape="\\"),
+            PersonAppORM.first_name.ilike(like, escape="\\"),
+            PersonAppORM.last_name.ilike(like, escape="\\"),
+            func.array_to_string(PersonAppORM.other_names, " ").ilike(like, escape="\\"),
+        )
 
     def query(
         self,
@@ -89,4 +128,17 @@ class PersonRepo(BaseSqlaRepo[PersonAppORM]):
 
     async def retrieve_many(self, idIn: List[UUID] = None, filters: PersonFiltersDTO = None, page: int = None, page_size: int = None) -> list[Person]:
         result = await self.session.scalars(self.query(idIn=idIn, filters=filters, page=page, limit=page_size))
+        return [x.to_model() for x in result]
+
+    def _whois_query(self, where, limit: int):
+        return select(PersonAppORM).where(where).where(PersonAppORM.deleted.isnot(True)).limit(limit)
+
+    async def search_exact(self, term: str, limit: int) -> list[Person]:
+        """Точное совпадение (для /whois): позывной/ник/прозвище/телефон/почта."""
+        result = await self.session.scalars(self._whois_query(self._exact_filter(term), limit))
+        return [x.to_model() for x in result]
+
+    async def search_fuzzy(self, term: str, limit: int) -> list[Person]:
+        """Нестрогий поиск подстрокой (для /whois), если точного совпадения нет."""
+        result = await self.session.scalars(self._whois_query(self._fuzzy_filter(term), limit))
         return [x.to_model() for x in result]

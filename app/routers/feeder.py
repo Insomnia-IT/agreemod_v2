@@ -22,7 +22,7 @@ router_feeder = APIRouter()
     response_model=SyncResponseSchema,
 )
 async def sync(
-    #username: Annotated[str, Depends(verify_credentials)],
+    username: Annotated[str, Depends(verify_credentials)],
     from_date: datetime = Query(..., description="Дата и время в формате UTC (например, 2024-07-01T12:00:00Z). Обязательно указывать в UTC (MSK-3)!"),
     service: FeederService = Depends(get_feeder_service),
 ):
