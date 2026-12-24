@@ -21,9 +21,18 @@ class GristConfig(BaseSettings):
     server: str
     doc_id: str
     api_key: str
-    # Шаблон ссылки на запись в Grist. Плейсхолдеры: {server}, {doc_id}, {row_id}.
+    # Страница и секция (виджет) таблицы людей в Grist — задаются настройкой, не хардкодом.
+    # По образцу строки человека: .../p/61#a1.s173.r{row}. Страница 61 и секция 173
+    # совпали и в боевой базе, и в копии; значения зависят от документа — при смене
+    # документа свериться.
+    record_page: int = 61
+    record_section: int = 173
+    # Шаблон ссылки на запись в Grist. Плейсхолдеры: {server}, {doc_id}, {page}, {section}, {row_id}.
     # row_id — это nocode_int_id записи (id строки в Grist).
-    record_url_template: str = "{server}/o/docs/{doc_id}#a1.s1.r{row_id}"
+    # Путь Grist парсится парами ключ/значение (grist-core, decodeUrl): после длинного
+    # doc_id нужен ещё один сегмент (slug), иначе "p" уходит в slug, а номер страницы
+    # теряется. Сегмент "doc" тут — slug-заглушка (Grist его не проверяет).
+    record_url_template: str = "{server}/o/docs/{doc_id}/doc/p/{page}#a1.s{section}.r{row_id}"
 
 class GoogleConfig(BaseSettings):
     api_key: str
