@@ -77,6 +77,41 @@ def test_whois_grist_url_from_settings():
     assert "42" in resp.grist_url  # row_id = nocode_int_id
 
 
+def test_grist_url_opens_people_page_and_section_from_settings(monkeypatch):
+    # ссылка ведёт на страницу людей (/p/{page}) и нужную секцию/строку,
+    # всё берётся из настройки, а не хардкодится
+    from app.config import config
+    from app.utils.whois import grist_record_url
+
+    monkeypatch.setattr(config.grist, "server", "https://g.example/")
+    monkeypatch.setattr(config.grist, "doc_id", "DOC123")
+    monkeypatch.setattr(config.grist, "record_page", 61)
+    monkeypatch.setattr(config.grist, "record_section", 173)
+    monkeypatch.setattr(
+        config.grist,
+        "record_url_template",
+        "{server}/o/docs/{doc_id}/doc/p/{page}#a1.s{section}.r{row_id}",
+    )
+    # slug-сегмент ("doc") обязателен, иначе Grist съедает "p" как slug и страница не откроется
+    assert grist_record_url(2) == "https://g.example/o/docs/DOC123/doc/p/61#a1.s173.r2"
+
+
+def test_grist_url_page_and_section_are_not_hardcoded(monkeypatch):
+    from app.config import config
+    from app.utils.whois import grist_record_url
+
+    monkeypatch.setattr(config.grist, "record_page", 99)
+    monkeypatch.setattr(config.grist, "record_section", 7)
+    monkeypatch.setattr(
+        config.grist,
+        "record_url_template",
+        "{server}/o/docs/{doc_id}/doc/p/{page}#a1.s{section}.r{row_id}",
+    )
+    url = grist_record_url(5)
+    assert "/p/99#" in url
+    assert ".s7.r5" in url
+
+
 def test_whois_max_matches_is_small():
     assert WHOIS_MAX_MATCHES == 3
 

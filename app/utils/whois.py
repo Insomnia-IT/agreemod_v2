@@ -35,6 +35,8 @@ def grist_record_url(row_id: int | None) -> str | None:
     return template.format(
         server=config.grist.server.rstrip("/"),
         doc_id=config.grist.doc_id,
+        page=config.grist.record_page,
+        section=config.grist.record_section,
         row_id=row_id,
     )
 
